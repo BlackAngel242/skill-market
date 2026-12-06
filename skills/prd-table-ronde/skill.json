@@ -1,1 +1,9 @@
-{"author":"BlackAngel242","description":"Transforme une idee, un brief ou une maquette en PRD cadree et constructible, via une table ronde d'experts dimensionnee.","name":"prd-table-ronde","requires":{"bins":[]},"version":"2.2.0"}
+{
+  "author": "BlackAngel242",
+  "description": "Transforme une idée, un brief ou une maquette en PRD cadrée et constructible via une table ronde dimensionnée, un gate GO/NO-GO interactif, un spec.json validé et un pont direct vers Fixit.",
+  "name": "prd-table-ronde",
+  "requires": {
+    "bins": []
+  },
+  "version": "2.3.0"
+}

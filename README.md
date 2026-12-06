@@ -34,7 +34,7 @@ npx skills add BlackAngel242/skill-market --skill uxfix -g -y    # un skill, glo
 | **ChatGPT** | Même archive, ou `Fixit-ChatGPT.zip`, `TableRonde-ChatGPT.zip`, `AfficheUX-ChatGPT.zip` de la release, à importer dans un compte compatible. |
 | **N'importe quelle IA avec accès aux fichiers** | Lui donner l'URL du dépôt : chaque skill est un dossier `skills/<nom>/` (`SKILL.md` avec frontmatter `name`/`description`) à copier dans son dossier de skills. `AGENTS.md` lui dit quoi lire d'abord. |
 
-Sans `--tool`, `market install` range le skill dans `~/.skill-market/skills/`, qu'aucun client ne lit : utile pour garder une copie, pas pour l'utiliser. Une ancienne installation dans `~/.codex/skills` n'est plus lue par Codex, qui lit `~/.agents/skills` : réinstalle avec `--tool codex`. Google Antigravity (`agy`) et Gemini CLI lisent `~/.gemini/skills` : utilise `--tool gemini` (constaté le 04/11 : Antigravity ne lit ni `~/.agents/skills` ni `~/.claude/skills`).
+Sans `--tool`, `market install` range le skill dans `~/.skill-market/skills/`, qu'aucun client ne lit : utile pour garder une copie, pas pour l'utiliser. Une ancienne installation dans `~/.codex/skills` n'est plus lue par Codex, qui lit `~/.agents/skills` : réinstalle avec `--tool codex`. Google Antigravity (`agy`) lit désormais `~/.agents/skills` (en plus de `~/.gemini/config/skills`) ; Gemini CLI lit `~/.gemini/skills` (`--tool gemini`).
 
 ## Comment ça marche
 
@@ -54,11 +54,13 @@ Les deux compétences s'installent sur les agents locaux comme les autres (`npx 
 
 Les skills originaux et leurs références restent la source de vérité ; les miroirs du plugin sont contrôlés par la CI.
 
-### Fixit 2.1 modulaire
+### Fixit 2.3 & PRD Table Ronde 2.3 : boucle fermée
 
-Le skill Fixit est maintenant un **orchestrateur** : il choisit les modules pertinents selon le livrable, sans exécuter artificiellement tous les contrôles. Le noyau (`skills/fixit/SKILL.md`) charge toujours `references/verification-gate.md`, puis les modules `revue-visuelle.md`, `revue-technique.md`, `revue-contenu.md` et/ou `revue-equipe.md` selon le risque. Le suivi des leçons est dans `references/memoire-apprentissage.md`. Le guide visuel historique est préservé. Le module optionnel `references/critique-ux.md` complète désormais l'analyse des interfaces et parcours (première impression, navigation, hiérarchie, états, accessibilité et vérité métier), inspiré du skill [design-critique d'Anthropic](https://github.com/anthropics/knowledge-work-plugins/tree/main/design/skills/design-critique). Il ne remplace ni le contrôle du rendu ni les tests Android.
+Les deux skills fonctionnent désormais en **boucle fermée** :
+- **PRD Table Ronde 2.3** cadre le projet avec un vrai mode `LÉGER` (3 à 5 regards), une matrice d'activation explicite (`LÉGER` / `STANDARD` / `RENFORCÉ`), un **checkpoint humain par défaut au Gate GO/PIVOT/NO-GO (phase 4)**, 5 modules de référence consolidés, et un **validateur Python déterministe** (`skills/prd-table-ronde/scripts/validate_spec.py`) qui vérifie l'intégrité de `spec.json` (`HYP -> DEC -> REQ/US -> AC -> LOT`, fourchettes PERT + confiance, unicité de la North Star, absence de cycles et de secrets).
+- **Fixit 2.3** est un **orchestrateur modulaire** : son noyau (`skills/fixit/SKILL.md`) charge toujours `references/verification-gate.md` (classes de conséquence `C0–C3`, échelle de preuves falsifiables `P0–P3`, qualification des chiffres `[MESURÉ]`/`[SPÉCIFIÉ]`/`[SUPPOSÉ]`/`[INCONNU]`, format unique) puis route vers `revue-visuelle.md`, `critique-ux.md` (inspiré de [design-critique d'Anthropic](https://github.com/anthropics/knowledge-work-plugins/tree/main/design/skills/design-critique)), `revue-video.md`, `revue-technique.md`, `revue-contenu.md` et/ou `revue-equipe.md`. Lorsqu'un `spec.json` existe, Fixit l'utilise pour initialiser ses vérifications ; en cas de rejet ou d'hypothèse contredite, il renvoie le déclencheur exact de ré-entrée vers `prd-table-ronde`.
 
-Mise à jour : `npx skills update`, ou `market upgrade fixit` pour une installation suivie par `market`.
+Mise à jour : `npx skills update`, ou `market upgrade fixit` / `market upgrade prd-table-ronde`. Synchronisation des miroirs plugin : `python scripts/build-distributions.py --sync-mirrors`.
 
 ## Installer le CLI
 
@@ -159,9 +161,9 @@ Pour qui lance plusieurs agents (Codex, Claude, opencode, agy, omp...) dans [Her
 |---|---|---|
 | `afficheux` | ![1.0.0](https://img.shields.io/badge/v1.0.0-blue) | Essaim de direction artistique par références Pinterest : UX, Fixit et mémoire vérifiable. |
 | `uxfix` | ![1.0.0](https://img.shields.io/badge/v1.0.0-blue) | Corrige seul les défauts UI : boucle détecter → corriger → revérifier jusqu'à 99/100 (contrastes, halos, easings, palettes, copy). |
-| `prd-table-ronde` | ![2.2.0](https://img.shields.io/badge/v2.2.0-blue) | Transforme une idée en PRD cadrée via une table ronde d'experts dimensionnée. |
+| `prd-table-ronde` | ![2.3.0](https://img.shields.io/badge/v2.3.0-blue) | Transforme une idée en PRD cadrée (mode LÉGER 3–5 regards, checkpoint Gate phase 4, `spec.json` validé par script et pont Fixit). |
 | `smokekit-ai-workflow-orchestration` | ![4.0.0](https://img.shields.io/badge/v4.0.0-blue) | Orchestration multi-IA auto-évolutive : 20 agents SDLC, router réel avec détection d'outils, boucle d'apprentissage qui ajuste le routing selon tes corrections. |
-| `fixit` | ![2.2.0](https://img.shields.io/badge/v2.2.0-blue) | Contrôle qualité adaptatif : modules visuel, technique, contenu et équipe ; preuves, corrections autorisées, réinspection et apprentissage. |
+| `fixit` | ![2.3.0](https://img.shields.io/badge/v2.3.0-blue) | Contrôle qualité adaptatif : modules visuel, UX, vidéo, technique, contenu et équipe ; preuves falsifiables `P0–P3`, pont `spec.json`, réinspection et apprentissage. |
 | `wassup` | ![1.1.0](https://img.shields.io/badge/v1.1.0-blue) | État des lieux d'un dépôt : compare docs, plans, issues et code réel, signale les désynchronisations et propose les 3 prochaines actions. Mode portefeuille, sortie JSON, contrôles pilotage. |
 | `collect` | ![1.0.0](https://img.shields.io/badge/v1.0.0-blue) | Trouve les problèmes d'un projet depuis plusieurs sources et les classe en tickets vérifiés, sans rien modifier. Dry-run par défaut. |
 | `secretscan` | ![1.0.0](https://img.shields.io/badge/v1.0.0-blue) | Détecte les secrets committés : fichiers .env, clés API et tokens en dur dans le code, clés privées. Signale sans jamais afficher les valeurs. |

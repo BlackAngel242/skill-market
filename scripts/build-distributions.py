@@ -5,6 +5,8 @@
   (`/plugin marketplace add BlackAngel242/skill-market`).
 - dist/skills/<nom>.zip (avec --zips) : une archive par skill, dossier `<nom>/` à la racine,
   pour l'import manuel dans Claude (desktop, web) ou ChatGPT.
+- plugins/drsmoke-quality/skills/{fixit,prd-table-ronde} (avec --sync-mirrors) : copie exacte
+  des skills sources dans le miroir du plugin.
 
 --check vérifie que marketplace.json est à jour, sans rien écrire.
 """
@@ -12,6 +14,7 @@ from __future__ import annotations
 import argparse
 import importlib.util
 import json
+import shutil
 import sys
 from pathlib import Path
 
@@ -54,13 +57,35 @@ def marketplace(root):
     }
 
 
+def sync_mirrors(root):
+    packager = load_packager(root)
+    plugin_skills = root / "plugins" / packager.PLUGIN / "skills"
+    for skill in packager.SKILLS:
+        entries = packager.validate_skill(root, skill)
+        dest = plugin_skills / skill
+        if dest.exists():
+            shutil.rmtree(dest)
+        for rel_posix, data in entries:
+            target_file = dest / rel_posix
+            target_file.parent.mkdir(parents=True, exist_ok=True)
+            target_file.write_bytes(data)
+        print(f"Miroir synchronisé : plugins/{packager.PLUGIN}/skills/{skill} ({len(entries)} fichiers)")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--repo-root", type=Path, default=Path(__file__).resolve().parent.parent)
     parser.add_argument("--check", action="store_true", help="vérifier marketplace.json sans écrire")
     parser.add_argument("--zips", action="store_true", help="créer aussi dist/skills/<nom>.zip")
+    parser.add_argument("--sync-mirrors", action="store_true", help="synchroniser les miroirs du plugin drsmoke-quality")
     args = parser.parse_args()
     root = args.repo_root.resolve()
+
+    if args.sync_mirrors:
+        if args.check:
+            print("Erreur : --sync-mirrors ne peut pas être combiné avec --check.", file=sys.stderr)
+            return 1
+        sync_mirrors(root)
 
     target = root / ".claude-plugin" / "marketplace.json"
     expected = json.dumps(marketplace(root), ensure_ascii=False, indent=2) + "\n"
