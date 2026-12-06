@@ -45,6 +45,20 @@ class CatalogCoherenceTest(unittest.TestCase):
         folders = {p.parent.name for p in (ROOT / "skills").glob("*/skill.json")}
         self.assertEqual(folders - indexed, set(), "dossier de skill absent de index.json")
 
+    def test_packs_reference_existing_skills(self):
+        raw = json.loads((ROOT / "index.json").read_text(encoding="utf-8"))
+        packs = raw.get("packs", {})
+        self.assertIsInstance(packs, dict)
+        indexed = {entry["name"] for entry in self.index}
+        for pack_name, pack in packs.items():
+            with self.subTest(pack=pack_name):
+                self.assertRegex(pack_name, SAFE_NAME)
+                self.assertTrue(pack.get("description"))
+                skills = pack.get("skills", [])
+                self.assertTrue(skills, f"pack vide : {pack_name}")
+                for skill_name in skills:
+                    self.assertIn(skill_name, indexed, f"skill inconnu '{skill_name}' dans le pack '{pack_name}'")
+
 
 if __name__ == "__main__":
     unittest.main()

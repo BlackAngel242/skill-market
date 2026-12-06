@@ -34,7 +34,7 @@ npx skills add BlackAngel242/skill-market --skill uxfix -g -y    # un skill, glo
 | **ChatGPT** | Même archive, ou `Fixit-ChatGPT.zip`, `TableRonde-ChatGPT.zip`, `AfficheUX-ChatGPT.zip` de la release, à importer dans un compte compatible. |
 | **N'importe quelle IA avec accès aux fichiers** | Lui donner l'URL du dépôt : chaque skill est un dossier `skills/<nom>/` (`SKILL.md` avec frontmatter `name`/`description`) à copier dans son dossier de skills. `AGENTS.md` lui dit quoi lire d'abord. |
 
-Sans `--tool`, `market install` range le skill dans `~/.skill-market/skills/`, qu'aucun client ne lit : utile pour garder une copie, pas pour l'utiliser. Une ancienne installation dans `~/.codex/skills` n'est plus lue par Codex, qui lit `~/.agents/skills` : réinstalle avec `--tool codex`. Google Antigravity (`agy`) et Gemini CLI lisent `~/.gemini/skills` : utilise `--tool gemini` (constaté le 04/11 : Antigravity ne lit ni `~/.agents/skills` ni `~/.claude/skills`).
+Sans `--tool`, `market install` range le skill dans `~/.skill-market/skills/`, qu'aucun client ne lit (un rappel s'affiche désormais) : ajoute `--tool auto` pour détecter automatiquement ton client local, ou précise `--tool claude`, `codex`, `antigravity`, `opencode`, `cursor`, `gemini` ou `agents`. Une ancienne installation dans `~/.codex/skills` n'est plus lue par Codex, qui lit `~/.agents/skills`. Google Antigravity (`agy`) lit `~/.agents/skills` (`--tool antigravity` ou `--tool auto`) ; Gemini CLI lit `~/.gemini/skills` (`--tool gemini`).
 
 ## Comment ça marche
 
@@ -81,7 +81,7 @@ Invoke-WebRequest https://raw.githubusercontent.com/BlackAngel242/skill-market/m
 powershell -ExecutionPolicy Bypass -File .\market.ps1 install uxfix
 ```
 
-Fonctionne avec Windows PowerShell 5.1 (`powershell`, présent sur tout Windows 10/11) et PowerShell 7 (`pwsh`) ; la CI teste les deux. Toutes les commandes sont identiques : `list`, `search`, `info`, `install`, `upgrade`, `update`, `remove`, `installed`, `doctor`, `publish`.
+Fonctionne avec Windows PowerShell 5.1 (`powershell`, présent sur tout Windows 10/11) et PowerShell 7 (`pwsh`) ; la CI teste les deux. Toutes les commandes sont identiques : `list`, `packs`, `search`, `info`, `install` (multi-skills et `--pack`), `upgrade`, `update`, `remove`, `installed`, `doctor` (`--all-clients`), `clean-backups`, `publish`.
 
 ## Quel parcours d'installation choisir
 
@@ -96,18 +96,22 @@ Un skill copié sur le disque n'est pas forcément découvert par ton client : v
 ## Utilisation
 
 ```bash
-market list              # catalogue distant
-market search design     # recherche
-market info uxfix        # fiche détaillée
-market install uxfix             # installe en global, détecte/installe les outils requis
-market install uxfix -y          # sans demander confirmation
-market install uxfix --force     # remplace un dossier non suivi par market (ancienne copie sauvegardée)
-market upgrade uxfix             # met à jour un skill
-market update                    # met à jour tout ce qui est installé
-market installed                 # ce qui est installé localement
-market doctor                    # diagnostic en lecture seule : versions, outils requis
-market remove uxfix              # désinstalle
-market publish skills/<nom>    # valide un skill avant soumission (PR)
+market list                              # catalogue distant
+market packs                             # packs curatés (quality, repo-hygiene, design-ui, video-starter)
+market search design                     # recherche
+market info uxfix                        # fiche détaillée
+market install fixit prd-table-ronde --tool auto   # multi-skills + détection auto du client
+market install --pack quality --tool auto          # installe un pack curaté complet
+market install uxfix -y                  # sans demander confirmation
+market install uxfix --force             # remplace un dossier non suivi par market (ancienne copie sauvegardée)
+market upgrade uxfix                     # met à jour un skill
+market update                            # met à jour tout ce qui est installé
+market installed                         # ce qui est installé localement
+market doctor                            # diagnostic en lecture seule : versions, outils requis
+market doctor --all-clients              # diagnostic sur tous les clients IA détectés (y compris skills npx)
+market clean-backups --keep 3            # purge les anciennes sauvegardes (garde les 3 dernières par skill)
+market remove uxfix                      # désinstalle
+market publish skills/<nom>              # valide un skill avant soumission (PR)
 ```
 
 Les skills s'installent dans `~/.skill-market/skills/<nom>` (variable `MARKET_HOME` pour changer). Avant tout remplacement (`upgrade`, `update`, `--force`), l'ancienne copie est déplacée dans `~/.skill-market/backup/<nom>-<version>-<horodatage>-<identifiant>/`, puis restaurée si la nouvelle copie échoue. Un dossier qui n'a pas été installé par `market` n'est jamais écrasé sans `--force`. Les sauvegardes ne sont pas purgées automatiquement : supprime-les à la main quand tu n'en as plus besoin. Si une installation est interrompue (fenêtre fermée, coupure), la copie précédente reste dans `backup/` : la remettre dans `skills/<nom>`.

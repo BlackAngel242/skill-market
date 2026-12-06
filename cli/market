@@ -2,22 +2,24 @@
 #
 # market - installe et met à jour des skills depuis le marketplace skill-market.
 #
-#   market list                catalogue distant
-#   market search <mot>        recherche dans le catalogue
-#   market info <skill>        fiche d'un skill
-#   market install <skill> [--tool <client>] [--force] [-y]  installe en global
-#   market upgrade <skill> [--force]  met à jour un skill installé
-#   market update              met à jour tous les skills installés
-#   market remove <skill>      désinstalle
-#   market installed           skills installés localement
-#   market doctor              diagnostic en lecture seule
-#   market publish [chemin]    valide un skill avant soumission (PR)
+#   market list                                        catalogue distant
+#   market packs                                       packs curatés disponibles
+#   market search <mot>                                recherche dans le catalogue
+#   market info <skill>                                fiche d'un skill
+#   market install <skill...> [--pack <nom>] [--tool <client|auto>] [--force] [-y]
+#   market upgrade <skill> [--force] [-y]              met à jour un skill installé
+#   market update                                      met à jour tous les skills installés
+#   market remove <skill>                              désinstalle
+#   market installed                                   skills installés localement
+#   market doctor [--all-clients]                      diagnostic en lecture seule
+#   market clean-backups [--keep N]                    purge les anciennes sauvegardes (défaut : 3)
+#   market publish [chemin]                            valide un skill avant soumission (PR)
 #
 # Variables d'environnement :
 #   MARKET_REPO    dépôt GitHub (défaut : BlackAngel242/skill-market)
 #   MARKET_BRANCH  branche (défaut : main)
 #   MARKET_HOME    dossier d'installation (défaut : ~/.skill-market)
-#   MARKET_TOOL    client : claude, codex, cursor, gemini ou agents
+#   MARKET_TOOL    client : claude, codex, antigravity, agy, opencode, cursor, gemini, agents ou auto
 #
 set -euo pipefail
 
@@ -33,9 +35,26 @@ while [ $# -gt 0 ]; do
   else args+=("$1"); shift; fi
 done
 set -- "$command" ${args[@]+"${args[@]}"}
+
+detect_client_dir() {
+  local cand
+  for cand in .agents .claude .cursor .gemini; do
+    if [ -d "$HOME/$cand" ]; then
+      printf '%s\n' "$HOME/$cand/skills"
+      return 0
+    fi
+  done
+  printf '%s\n' "$HOME/.agents/skills"
+}
+
+AUTO_DETECTED_LABEL=""
 case "$TOOL" in
   '') SKILLS_DIR="$MARKET_HOME/skills" ;;
-  codex|agents) SKILLS_DIR="$HOME/.agents/skills" ;;
+  auto)
+    SKILLS_DIR=$(detect_client_dir)
+    AUTO_DETECTED_LABEL="$SKILLS_DIR"
+    ;;
+  codex|agents|antigravity|agy|opencode) SKILLS_DIR="$HOME/.agents/skills" ;;
   claude|cursor|gemini) SKILLS_DIR="$HOME/.$TOOL/skills" ;;
   *) echo "Client inconnu : $TOOL" >&2; exit 1 ;;
 esac
@@ -71,7 +90,6 @@ ask() {
 
 fetch_index() { need curl; curl -fsSL "$INDEX_URL"; }
 
-# usage: skill_field <nom> <champ>  -> imprime le champ du skill dans index.json
 valid_skill_name() {
   [[ "${1:-}" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ && "${1:-}" != "." && "${1:-}" != ".." ]]
 }
@@ -91,6 +109,20 @@ require_skill_name() {
   valid_skill_name "${1:-}" || { echo "Nom de skill invalide." >&2; return 1; }
 }
 
+assert_backup_safe() {
+  need_python
+  if ! py_run -c 'import os,sys
+home,backup=map(os.path.realpath,sys.argv[1:])
+for client in ("claude","codex","cursor","gemini","agents"):
+ root=os.path.normcase(os.path.join(home,"."+client,"skills")); dest=os.path.normcase(backup)
+ try: inside=os.path.commonpath((root,dest)) == root
+ except ValueError: inside=False
+ if inside: sys.exit(1)' "$HOME" "$MARKET_HOME/backup"; then
+    echo "Sauvegarde interdite dans un dossier de skills client : $MARKET_HOME/backup" >&2
+    return 1
+  fi
+}
+
 skill_field() {
   local name="$1" field="$2"
   fetch_index | py_run -c '
@@ -104,10 +136,14 @@ for s in json.load(sys.stdin)["skills"]:
 }
 
 ver_newer() {
-  # ver_newer <installée> <distante> -> 0 si distante plus récente
+  # ver_newer <installée> <distante> -> 0 si distante strictement plus récente (portable Linux/macOS)
   [ "$1" = "$2" ] && return 1
-  local top; top=$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -1)
-  [ "$top" = "$2" ]
+  py_run -c '
+import sys
+def parse(v):
+    return tuple(int(x) for x in v.split("."))
+sys.exit(0 if parse(sys.argv[2]) > parse(sys.argv[1]) else 1)
+' "$1" "$2" 2>/dev/null
 }
 
 download_skill() {
@@ -133,7 +169,7 @@ check_requires() {
   local missing
   missing=$(py_run - "$manifest" <<'EOF'
 import json, shutil, subprocess, sys
-m = json.load(open(sys.argv[1]))
+m = json.load(open(sys.argv[1], encoding="utf-8-sig"))
 req = m.get("requires", {})
 out = []
 for b in req.get("bins", []):
@@ -148,13 +184,22 @@ if npm:
             r = subprocess.run(["npm", "ls", "-g", p], capture_output=True, text=True)
             if r.returncode != 0:
                 out.append("npm:" + p)
-for p in req.get("pip", []):
-    if shutil.which("pip") is None and shutil.which("pip3") is None:
+pip_pkgs = req.get("pip", [])
+if pip_pkgs:
+    pip_cmd = None
+    if subprocess.run([sys.executable, "-m", "pip", "--version"], capture_output=True).returncode == 0:
+        pip_cmd = [sys.executable, "-m", "pip"]
+    elif shutil.which("pip"):
+        pip_cmd = [shutil.which("pip")]
+    elif shutil.which("pip3"):
+        pip_cmd = [shutil.which("pip3")]
+    if pip_cmd is None:
         out.append("bin:pip")
-        break
-    r = subprocess.run([shutil.which("pip") or shutil.which("pip3"), "show", p], capture_output=True)
-    if r.returncode != 0:
-        out.append("pip:" + p)
+    else:
+        for p in pip_pkgs:
+            r = subprocess.run(pip_cmd + ["show", p], capture_output=True)
+            if r.returncode != 0:
+                out.append("pip:" + p)
 print("\n".join(out))
 EOF
 ) || return 1
@@ -181,7 +226,9 @@ EOF
       pip)
         echo "  - paquet pip '$pkg'"
         if ask "Installer '$pkg' avec pip ?"; then
-          if command -v pip >/dev/null; then pip install "$pkg" || return 1; else pip3 install "$pkg" || return 1; fi
+          if py_run -m pip --version >/dev/null 2>&1; then py_run -m pip install "$pkg" || return 1
+          elif command -v pip >/dev/null; then pip install "$pkg" || return 1
+          else pip3 install "$pkg" || return 1; fi
         else
           echo "Abandon : '$pkg' est requis."
           return 1
@@ -205,16 +252,7 @@ with open(installed, "w", encoding="utf-8") as f:
 do_install() {
   local name="$1" force="${2:-0}" version path iv=untracked tmp dest backup=""
   require_skill_name "$name" || return 1
-  need_python
-  if ! py_run -c 'import os,sys
-home,backup=map(os.path.realpath,sys.argv[1:])
-for client in ("claude","codex","cursor","gemini","agents"):
- root=os.path.normcase(os.path.join(home,"."+client,"skills")); dest=os.path.normcase(backup)
- try: inside=os.path.commonpath((root,dest)) == root
- except ValueError: inside=False
- if inside: sys.exit(1)' "$HOME" "$MARKET_HOME/backup"; then
-    echo "Sauvegarde interdite dans un dossier de skills client : $MARKET_HOME/backup" >&2; return 1
-  fi
+  assert_backup_safe || return 1
   version=$(skill_field "$name" version) || return 1
   path=$(skill_field "$name" path) || return 1
   [ -n "$version" ] || { echo "Skill '$name' introuvable." >&2; return 1; }
@@ -223,7 +261,7 @@ for client in ("claude","codex","cursor","gemini","agents"):
   dest="$SKILLS_DIR/$name"
   if [ -e "$dest" ] || [ -L "$dest" ]; then
     if [ -f "$dest/installed.json" ]; then
-      iv=$(py_run -c 'import json,sys; print(json.load(open(sys.argv[1],encoding="utf-8"))["version"])' "$dest/installed.json") || return 1
+      iv=$(py_run -c 'import json,sys; print(json.load(open(sys.argv[1],encoding="utf-8-sig"))["version"])' "$dest/installed.json") || return 1
       [[ "$iv" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Version installée invalide." >&2; return 1; }
       [ "$iv" != "$version" ] || { echo "$name $version est déjà installé."; return 0; }
     elif [ "$force" != 1 ]; then
@@ -249,6 +287,9 @@ for client in ("claude","codex","cursor","gemini","agents"):
   fi
   rm -rf -- "$tmp"
   echo "OK : $name $version installé dans $dest"
+  if [ -z "$TOOL" ]; then
+    echo "Astuce : sans --tool, le skill est stocké hors client. Utilise --tool auto (ou claude/codex/antigravity/cursor/gemini) pour qu'un agent le charge."
+  fi
 }
 
 cmd_list() {
@@ -258,6 +299,36 @@ import json, sys
 for s in json.load(sys.stdin)['skills']:
     print(s['name'] + ' ' + s['version'] + ' - ' + s.get('description',''))
 "
+}
+
+cmd_packs() {
+  need_python
+  fetch_index | py_run -c '
+import json, sys
+packs = json.load(sys.stdin).get("packs") or {}
+if not packs:
+    print("Aucun pack défini dans le catalogue.")
+else:
+    for name, info in packs.items():
+        skills = ", ".join(info.get("skills", []))
+        desc = info.get("description", "")
+        print("%s (%s) - %s" % (name, skills, desc))
+'
+}
+
+resolve_pack_skills() {
+  local pack_name="$1"
+  need_python
+  fetch_index | py_run -c '
+import json, sys
+pack_name = sys.argv[1]
+packs = json.load(sys.stdin).get("packs") or {}
+if pack_name not in packs:
+    print(f"Pack inconnu : {pack_name}. Essaie '\''market packs'\''.", file=sys.stderr)
+    sys.exit(1)
+for s in packs[pack_name].get("skills", []):
+    print(s)
+' "$pack_name"
 }
 
 cmd_search() {
@@ -296,20 +367,46 @@ cmd_installed() {
     [ -f "$d/installed.json" ] || continue
     py_run -c '
 import json, sys
-m = json.load(open(sys.argv[1], encoding="utf-8"))
+m = json.load(open(sys.argv[1], encoding="utf-8-sig"))
 print(m["name"] + " " + m["version"] + " (installé le " + m.get("installed_at", "?") + ")")
 ' "$d/installed.json"
   done
 }
 
+cmd_clean_backups() {
+  local keep="${1:-3}"
+  [[ "$keep" =~ ^[0-9]+$ ]] || { echo "--keep exige un entier positif ou nul." >&2; return 1; }
+  assert_backup_safe || return 1
+  if [ ! -d "$MARKET_HOME/backup" ]; then
+    echo "Aucune sauvegarde à nettoyer."
+    return 0
+  fi
+  py_run - "$MARKET_HOME/backup" "$keep" <<'PYEOF'
+import os, re, shutil, sys
+backup_dir, keep = sys.argv[1], int(sys.argv[2])
+groups = {}
+pat = re.compile(r"^(?P<skill>.+)-(?P<ver>[0-9]+\.[0-9]+\.[0-9]+|untracked|pre-[0-9.]+)-(?P<stamp>[0-9]{8,14})")
+for entry in os.listdir(backup_dir):
+    full = os.path.join(backup_dir, entry)
+    if not os.path.isdir(full) or os.path.islink(full):
+        continue
+    m = pat.match(entry)
+    key = m.group("skill") if m else entry
+    groups.setdefault(key, []).append((os.path.getmtime(full), full))
+removed = 0
+for key, items in groups.items():
+    items.sort(key=lambda x: x[0], reverse=True)
+    for _, path in items[keep:]:
+        shutil.rmtree(path)
+        removed += 1
+print(f"Sauvegardes supprimées : {removed} (conservé jusqu'à {keep} par skill).")
+PYEOF
+}
+
 cmd_publish() {
-  # cmd_publish [chemin] : valide un skill avant soumission (PR).
-  # Vérifie SKILL.md (frontmatter), skill.json (cohérence), l'absence de
-  # collision de version dans index.json, l'absence de secrets, la taille.
   local src="${1:-.}"
   [ -d "$src" ] || { echo "Dossier introuvable : $src" >&2; return 1; }
   src=$(cd "$src" && pwd)
-  # racine du dépôt (pour index.json) : remonte jusqu'à trouver index.json
   local root="$src"
   while [ "$root" != "/" ] && [ ! -f "$root/index.json" ]; do root=$(dirname "$root"); done
   [ -f "$root/index.json" ] || root=""
@@ -331,7 +428,7 @@ fm = {}
 if not os.path.isfile(sk):
     err("SKILL.md manquant")
 else:
-    txt = open(sk, encoding="utf-8").read()
+    txt = open(sk, encoding="utf-8-sig").read().replace("\r\n", "\n")
     m = re.match(r"^---\s*\n(.*?)\n---\s*\n", txt, re.S)
     if not m:
         err("SKILL.md : frontmatter YAML '---' manquant ou malformé")
@@ -351,7 +448,7 @@ if not os.path.isfile(sj):
     err("skill.json manquant")
 else:
     try:
-        manifest = json.load(open(sj, encoding="utf-8"))
+        manifest = json.load(open(sj, encoding="utf-8-sig"))
         ok("skill.json : JSON valide")
     except Exception as e:
         err("skill.json : JSON invalide (%s)" % e)
@@ -374,7 +471,7 @@ if manifest is not None:
 # 3. index.json : collision de version
 if root and manifest:
     try:
-        idx = json.load(open(os.path.join(root, "index.json"), encoding="utf-8"))
+        idx = json.load(open(os.path.join(root, "index.json"), encoding="utf-8-sig"))
         names = {s["name"]: s.get("version", "") for s in idx.get("skills", [])}
         n, v = manifest.get("name", ""), str(manifest.get("version", ""))
         if n in names:
@@ -425,12 +522,14 @@ if errors:
 print("RÉSULTAT : prêt à publier (%d vérifications, %d avertissement(s))." % (len(oks), len(warns)))
 if manifest:
     n, v = manifest.get("name"), manifest.get("version")
+    author = manifest.get("author") or "BlackAngel242"
     print()
     print("Prochaines étapes :")
-    print("  1. Ajoute cette entrée dans index.json :")
-    print('     {"name": "%s", "version": "%s", "description": "%s", "author": "BlackAngel242", "path": "skills/%s"}' % (n, v, manifest.get("description", ""), n))
-    print("  2. git add skills/%s index.json && git commit -m \"publish: %s %s\"" % (n, n, v))
-    print("  3. Ouvre une PR vers main.")
+    print("  1. Ajoute ou mets à jour cette entrée dans index.json :")
+    print('     {"name": "%s", "version": "%s", "description": "%s", "author": "%s", "path": "skills/%s"}' % (n, v, manifest.get("description", ""), author, n))
+    print("  2. Régénère le marketplace Claude Code (et les miroirs si besoin) : python scripts/build-distributions.py")
+    print("  3. git add skills/%s index.json .claude-plugin/marketplace.json && git commit -m \"publish: %s %s\"" % (n, n, v))
+    print("  4. Ouvre une PR vers main.")
 PYEOF
 }
 
@@ -442,7 +541,7 @@ cmd_update() {
   for d in "$SKILLS_DIR"/*/; do
     [ -f "$d/installed.json" ] || continue
     name=$(basename "$d")
-    if ! iv=$(py_run -c 'import json,sys; print(json.load(open(sys.argv[1],encoding="utf-8"))["version"])' "$d/installed.json"); then failed=$((failed+1)); continue; fi
+    if ! iv=$(py_run -c 'import json,sys; print(json.load(open(sys.argv[1],encoding="utf-8-sig"))["version"])' "$d/installed.json"); then failed=$((failed+1)); continue; fi
     if ! rv=$(printf '%s' "$idx" | py_run -c 'import json,sys; print(next((s["version"] for s in json.load(sys.stdin)["skills"] if s["name"]==sys.argv[1]),""))' "$name"); then failed=$((failed+1)); continue; fi
     if [ -n "$rv" ] && ver_newer "$iv" "$rv"; then
       if do_install "$name"; then n=$((n+1)); else failed=$((failed+1)); fi
@@ -452,21 +551,17 @@ cmd_update() {
   [ "$failed" -eq 0 ]
 }
 
-cmd_doctor() {
-  local idx rc=0 d name version remote manifest bin count=0
-  if [ -z "$PY" ]; then echo "Python 3 : absent"; return 1; fi
-  echo "Python 3 : disponible ($PY)"
-  if ! idx=$(fetch_index) || ! printf '%s' "$idx" | py_run -c 'import json,sys; assert isinstance(json.load(sys.stdin)["skills"],list)' 2>/dev/null; then
-    echo "Catalogue inaccessible ou invalide : diagnostic incomplet." >&2; rc=2
-  fi
-  for d in "$SKILLS_DIR"/*/; do
+inspect_skills_dir() {
+  local dir="$1" idx="$2" catalog_down="$3"
+  local rc=0 d name version remote manifest bin count=0
+  for d in "$dir"/*/; do
     [ -d "$d" ] || continue
     count=$((count+1))
     name=$(basename "$d")
-    if [ ! -f "$d/installed.json" ]; then echo "$name : non suivi"; [ "$rc" -eq 2 ] || rc=1
+    if [ ! -f "$d/installed.json" ]; then echo "$name : non suivi"; rc=1
     else
-      version=$(py_run -c 'import json,sys; print(json.load(open(sys.argv[1],encoding="utf-8"))["version"])' "$d/installed.json" 2>/dev/null) || { echo "$name : métadonnées invalides"; [ "$rc" -eq 2 ] || rc=1; version=''; }
-      if [ "$rc" -ne 2 ] && [ -n "$version" ]; then
+      version=$(py_run -c 'import json,sys; print(json.load(open(sys.argv[1],encoding="utf-8-sig"))["version"])' "$d/installed.json" 2>/dev/null) || { echo "$name : métadonnées invalides"; rc=1; version=''; }
+      if [ "$catalog_down" -eq 0 ] && [ -n "$version" ]; then
         remote=$(printf '%s' "$idx" | py_run -c 'import json,sys; print(next((s["version"] for s in json.load(sys.stdin)["skills"] if s["name"]==sys.argv[1]),""))' "$name" 2>/dev/null) || { echo "Catalogue illisible : diagnostic incomplet."; rc=2; remote=''; }
         if [ "$rc" -ne 2 ]; then
           if [ -z "$remote" ]; then echo "$name : absent du catalogue"; rc=1
@@ -483,24 +578,124 @@ cmd_doctor() {
       if command -v "$bin" >/dev/null 2>&1; then echo "$name : $bin présent"; else echo "$name : $bin manquant"; [ "$rc" -eq 2 ] || rc=1; fi
     done <<< "$manifest"
   done
-  [ "$count" -ne 0 ] || echo "Aucun skill installé."
+  INSPECT_COUNT="$count"
+  return "$rc"
+}
+
+cmd_doctor() {
+  local all_clients="${1:-0}" idx="" rc=0 catalog_down=0 drc=0 total_count=0
+  if [ -z "$PY" ]; then echo "Python 3 : absent"; return 1; fi
+  echo "Python 3 : disponible ($PY)"
+  if ! idx=$(fetch_index) || ! printf '%s' "$idx" | py_run -c 'import json,sys; assert isinstance(json.load(sys.stdin)["skills"],list)' 2>/dev/null; then
+    echo "Catalogue inaccessible ou invalide : diagnostic incomplet." >&2
+    rc=2; catalog_down=1
+  fi
+  if [ "$all_clients" -eq 0 ]; then
+    INSPECT_COUNT=0
+    if [ -d "$SKILLS_DIR" ]; then
+      inspect_skills_dir "$SKILLS_DIR" "$idx" "$catalog_down" || drc=$?
+      [ "$rc" -eq 2 ] || [ "$drc" -eq 0 ] || rc=$drc
+    fi
+    [ "$INSPECT_COUNT" -ne 0 ] || echo "Aucun skill installé."
+    return "$rc"
+  fi
+  local entry label path
+  for entry in \
+    "agents/codex/antigravity|$HOME/.agents/skills" \
+    "claude|$HOME/.claude/skills" \
+    "cursor|$HOME/.cursor/skills" \
+    "gemini|$HOME/.gemini/skills" \
+    "market-home|$MARKET_HOME/skills"
+  do
+    label="${entry%%|*}"
+    path="${entry#*|}"
+    [ -d "$path" ] || continue
+    echo "=== $label ($path) ==="
+    INSPECT_COUNT=0
+    drc=0
+    inspect_skills_dir "$path" "$idx" "$catalog_down" || drc=$?
+    total_count=$((total_count + INSPECT_COUNT))
+    [ "$INSPECT_COUNT" -ne 0 ] || echo "  (vide)"
+    [ "$rc" -eq 2 ] || [ "$drc" -eq 0 ] || rc=$drc
+  done
+  [ "$total_count" -ne 0 ] || echo "Aucun skill installé."
   return "$rc"
 }
 
 usage() {
-  sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'
 }
+
+if [ -n "$AUTO_DETECTED_LABEL" ]; then
+  case "${1:-}" in
+    install|upgrade|update|installed|doctor|remove)
+      echo "Client auto-détecté : $AUTO_DETECTED_LABEL"
+      ;;
+  esac
+fi
 
 case "${1:-}" in
   list)      cmd_list ;;
+  packs)     cmd_packs ;;
   search)    [ $# -ge 2 ] || { echo "Usage : market search <mot>" >&2; exit 1; }; cmd_search "$2" ;;
   info)      [ $# -ge 2 ] || { echo "Usage : market info <skill>" >&2; exit 1; }; cmd_info "$2" ;;
-  install|upgrade)
-             [ $# -ge 2 ] || { echo "Usage : market $1 <skill> [--force] [-y]" >&2; exit 1; }
+  install)
+             shift
+             force=0
+             targets=()
+             target_count=0
+             packs=()
+             pack_count=0
+             while [ $# -gt 0 ]; do
+               case "$1" in
+                 -y|--yes) ASSUME_YES=1; shift ;;
+                 --force|-Force) force=1; shift ;;
+                 --pack)
+                   [ $# -ge 2 ] && [ -n "$2" ] && [[ "$2" != -* ]] || { echo "--pack exige un nom de pack." >&2; exit 1; }
+                   packs+=("$2"); pack_count=$((pack_count+1)); shift 2 ;;
+                 -*) echo "Option inconnue : $1" >&2; exit 1 ;;
+                 *) targets+=("$1"); target_count=$((target_count+1)); shift ;;
+               esac
+             done
+             if [ "$pack_count" -gt 0 ]; then
+               for pn in "${packs[@]}"; do
+                 resolved=$(resolve_pack_skills "$pn") || exit 1
+                 while IFS= read -r sn; do
+                   [ -n "$sn" ] || continue
+                   targets+=("$sn"); target_count=$((target_count+1))
+                 done <<< "$resolved"
+               done
+             fi
+             [ "$target_count" -gt 0 ] || { echo "Usage : market install <skill...> [--pack <nom>] [--tool <client|auto>] [--force] [-y]" >&2; exit 1; }
+             for t in "${targets[@]}"; do
+               do_install "$t" "$force"
+             done
+             ;;
+  upgrade)
+             [ $# -ge 2 ] || { echo "Usage : market upgrade <skill> [--force] [-y]" >&2; exit 1; }
              name=$2; shift 2; force=0
              for arg in "$@"; do case "$arg" in -y|--yes) ASSUME_YES=1 ;; --force|-Force) force=1 ;; *) echo "Option inconnue : $arg" >&2; exit 1 ;; esac; done
              do_install "$name" "$force" ;;
-  doctor)    [ $# -eq 1 ] || { echo "Option inconnue : $2" >&2; exit 1; }; cmd_doctor ;;
+  doctor)
+             shift; all_clients=0
+             for arg in "$@"; do
+               case "$arg" in
+                 --all-clients) all_clients=1 ;;
+                 *) echo "Option inconnue : $arg" >&2; exit 1 ;;
+               esac
+             done
+             cmd_doctor "$all_clients" ;;
+  clean-backups)
+             shift; keep=3
+             while [ $# -gt 0 ]; do
+               case "$1" in
+                 --keep)
+                   [ $# -ge 2 ] || { echo "--keep exige un entier positif ou nul." >&2; exit 1; }
+                   keep="$2"; shift 2 ;;
+                 *) echo "Option inconnue : $1" >&2; exit 1 ;;
+               esac
+             done
+             cmd_clean_backups "$keep" ;;
   update)    [ $# -eq 1 ] || { echo "Option inconnue : $2" >&2; exit 1; }; cmd_update ;;
   remove)
              [ $# -ge 2 ] || { echo "Usage : market remove <skill>" >&2; exit 1; }

@@ -4,26 +4,28 @@
   market - installe et met à jour des skills depuis le marketplace skill-market (Windows).
 
 .COMMANDES
-  market.ps1 list                catalogue distant
-  market.ps1 search <mot>        recherche dans le catalogue
-  market.ps1 info <skill>        fiche d'un skill
-  market.ps1 install <skill> [--force] [-y]  installe en global
-  market.ps1 upgrade <skill> [--force]  met à jour un skill installé
-  market.ps1 update              met à jour tous les skills installés
-  market.ps1 remove <skill>      désinstalle
-  market.ps1 installed           skills installés localement
-  market.ps1 doctor              diagnostic en lecture seule
-  market.ps1 publish [chemin]    valide un skill avant soumission (PR)
+  market.ps1 list                              catalogue distant
+  market.ps1 packs                             packs curatés disponibles
+  market.ps1 search <mot>                      recherche dans le catalogue
+  market.ps1 info <skill>                      fiche d'un skill
+  market.ps1 install <skill...> [--pack <nom>] [--tool <client|auto>] [--force] [-y]
+  market.ps1 upgrade <skill> [--force] [-y]    met à jour un skill installé
+  market.ps1 update                            met à jour tous les skills installés
+  market.ps1 remove <skill>                    désinstalle
+  market.ps1 installed                         skills installés localement
+  market.ps1 doctor [--all-clients]            diagnostic en lecture seule
+  market.ps1 clean-backups [--keep N]          purge les anciennes sauvegardes (défaut : garde 3)
+  market.ps1 publish [chemin]                  valide un skill avant soumission (PR)
 
 .VARIABLES D'ENVIRONNEMENT
   MARKET_REPO    dépôt GitHub (défaut : BlackAngel242/skill-market)
   MARKET_BRANCH  branche (défaut : main)
   MARKET_HOME    dossier d'installation (défaut : $HOME\.skill-market)
-  MARKET_TOOL    client : claude, codex, cursor, gemini ou agents
+  MARKET_TOOL    client : claude, codex, antigravity, agy, opencode, cursor, gemini, agents ou auto
   ASSUME_YES=1   répond oui à toutes les questions (équivaut à -y)
 
 .EXEMPLE
-  powershell -ExecutionPolicy Bypass -File .\market.ps1 install uxfix
+  powershell -ExecutionPolicy Bypass -File .\market.ps1 install --pack quality --tool auto
 #>
 param(
   [string]$Command = "",
@@ -53,12 +55,32 @@ for ($i = 0; $i -lt $rawArgs.Count; $i++) {
 $Arg1 = if ($remaining.Count -gt 0) { $remaining[0] } else { '' }
 $Arg2 = if ($remaining.Count -gt 1) { $remaining[1] } else { '' }
 $ExtraArgs = if ($remaining.Count -gt 2) { @($remaining.ToArray()[2..($remaining.Count-1)]) } else { @() }
+$AllPositionalArgs = @($remaining.ToArray())
 $clientHome = if ($env:OS -eq 'Windows_NT' -and $env:USERPROFILE) { $env:USERPROFILE } elseif ($env:HOME) { $env:HOME } else { $HOME }
+
+function Detect-ClientDir {
+  foreach ($cand in @('.agents', '.claude', '.cursor', '.gemini')) {
+    $rootDir = Join-Path $clientHome $cand
+    if (Test-Path -LiteralPath $rootDir -PathType Container) {
+      return (Join-Path $rootDir 'skills')
+    }
+  }
+  return (Join-Path (Join-Path $clientHome '.agents') 'skills')
+}
+
+$AutoDetectedLabel = ""
 $SkillsDir = switch ($client) {
   { -not $_ } { Join-Path $MarketHome 'skills'; break }
-  { $_ -cin @('claude','codex','cursor','gemini','agents') } {
-    $folder = if ($client -eq 'codex') { '.agents' } else { ".$client" }
-    Join-Path (Join-Path $clientHome $folder) 'skills'; break
+  { $_ -ceq 'auto' } {
+    $detected = Detect-ClientDir
+    $AutoDetectedLabel = $detected
+    $detected; break
+  }
+  { $_ -cin @('codex','agents','antigravity','agy','opencode') } {
+    Join-Path (Join-Path $clientHome '.agents') 'skills'; break
+  }
+  { $_ -cin @('claude','cursor','gemini') } {
+    Join-Path (Join-Path $clientHome ".$client") 'skills'; break
   }
   default { throw "Client inconnu : $client" }
 }
@@ -71,10 +93,20 @@ function Confirm-Yes($Prompt) {
   return $ans -match '^[oOyY]$'
 }
 
-function Get-Index {
+function Get-RawIndex {
   $index = Invoke-RestMethod -Uri $IndexUrl
   if ($null -eq $index.skills -or $index.skills -isnot [array]) { throw 'Catalogue invalide.' }
-  $index.skills
+  return $index
+}
+
+function Get-Index {
+  (Get-RawIndex).skills
+}
+
+function Get-Packs {
+  $raw = Get-RawIndex
+  if ($null -eq $raw.packs) { return $null }
+  return $raw.packs
 }
 
 function Test-SafeSkillName($Name) {
@@ -87,6 +119,18 @@ function Test-SafeSkillPath($Path) {
     if ($part -in @("", ".", "..")) { return $false }
   }
   return $true
+}
+
+function Assert-BackupPathSafe {
+  $backupPath = [IO.Path]::GetFullPath((Join-Path $MarketHome 'backup')).TrimEnd([char[]]'\/')
+  $comparison = if ($env:OS -eq 'Windows_NT') { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal }
+  foreach ($candidate in @('claude','codex','cursor','gemini','agents')) {
+    $root = [IO.Path]::GetFullPath((Join-Path (Join-Path $clientHome ".$candidate") 'skills')).TrimEnd([char[]]'\/')
+    if ($backupPath.Equals($root, $comparison) -or $backupPath.StartsWith($root + [IO.Path]::DirectorySeparatorChar, $comparison)) {
+      throw "Sauvegarde interdite dans un dossier de skills client : $backupPath"
+    }
+  }
+  return $backupPath
 }
 
 function Get-Skill($Name) {
@@ -136,7 +180,7 @@ function Get-SkillFiles($RepoPath, $Dest) {
 
 function Test-Requires($ManifestPath) {
   # Vérifie les outils requis par le skill, propose d'installer ce qui manque.
-  $m = Get-Content $ManifestPath -Raw | ConvertFrom-Json
+  $m = Get-Content -LiteralPath $ManifestPath -Raw -Encoding UTF8 | ConvertFrom-Json
   $req = $m.requires
   if (-not $req) { return $true }
   foreach ($b in @($req.bins) | Where-Object { $_ }) {
@@ -146,14 +190,22 @@ function Test-Requires($ManifestPath) {
       return $false
     }
   }
-  foreach ($p in @($req.npm) | Where-Object { $_ }) {
-    $previous = $ErrorActionPreference
-    try { $ErrorActionPreference = 'Continue'; & npm ls -g $p 2>$null | Out-Null }
-    finally { $ErrorActionPreference = $previous }
-    if ($LASTEXITCODE -ne 0) {
-      Write-Host "Paquet npm manquant : '$p'"
-      if (Confirm-Yes "Installer '$p' en global avec npm ?") { & npm install -g $p | Out-Host; if ($LASTEXITCODE -ne 0) { return $false } }
-      else { Write-Host "Abandon : '$p' est requis."; return $false }
+  $npmList = @($req.npm) | Where-Object { $_ }
+  if ($npmList.Count -gt 0) {
+    if (-not (Get-Command npm -ErrorAction SilentlyContinue)) {
+      Write-Host "Binaire manquant : 'npm' (requis pour installer les paquets npm). Installe Node.js puis relance."
+      Write-Host "Abandon de l'installation."
+      return $false
+    }
+    foreach ($p in $npmList) {
+      $previous = $ErrorActionPreference
+      try { $ErrorActionPreference = 'Continue'; & npm ls -g $p 2>$null | Out-Null }
+      finally { $ErrorActionPreference = $previous }
+      if ($LASTEXITCODE -ne 0) {
+        Write-Host "Paquet npm manquant : '$p'"
+        if (Confirm-Yes "Installer '$p' en global avec npm ?") { & npm install -g $p | Out-Host; if ($LASTEXITCODE -ne 0) { return $false } }
+        else { Write-Host "Abandon : '$p' est requis."; return $false }
+      }
     }
   }
   foreach ($p in @($req.pip) | Where-Object { $_ }) {
@@ -174,17 +226,15 @@ function Test-Requires($ManifestPath) {
 
 function Write-Installed($Name, $Version) {
   $meta = @{ name = $Name; version = $Version; installed_at = (Get-Date).ToString("yyyy-MM-dd") }
-  $meta | ConvertTo-Json | Set-Content (Join-Path $SkillsDir "$Name\installed.json")
+  $json = $meta | ConvertTo-Json
+  $target = Join-Path $SkillsDir "$Name\installed.json"
+  $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+  [IO.File]::WriteAllText($target, $json, $utf8NoBom)
 }
 
 function Install-Skill($Name, $ReplaceUntracked = $false) {
   if (-not (Test-SafeSkillName $Name)) { throw "Nom de skill invalide." }
-  $backupPath = [IO.Path]::GetFullPath((Join-Path $MarketHome 'backup')).TrimEnd([char[]]'\/')
-  $comparison = if ($env:OS -eq 'Windows_NT') { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal }
-  foreach ($candidate in @('claude','codex','cursor','gemini','agents')) {
-    $root = [IO.Path]::GetFullPath((Join-Path (Join-Path $clientHome ".$candidate") 'skills')).TrimEnd([char[]]'\/')
-    if ($backupPath.Equals($root, $comparison) -or $backupPath.StartsWith($root + [IO.Path]::DirectorySeparatorChar, $comparison)) { throw "Sauvegarde interdite dans un dossier de skills client : $backupPath" }
-  }
+  Assert-BackupPathSafe | Out-Null
   $s = Get-Skill $Name
   if (-not $s) { Write-Host "Skill '$Name' introuvable. Essaie 'market.ps1 list'."; exit 1 }
   $version = $s.version; $path = $s.path
@@ -193,8 +243,8 @@ function Install-Skill($Name, $ReplaceUntracked = $false) {
   $dest = Join-Path $SkillsDir $Name
   $metaFile = Join-Path $SkillsDir "$Name\installed.json"
   $iv = 'untracked'
-  if (Test-Path $metaFile) {
-    $iv = (Get-Content $metaFile -Raw | ConvertFrom-Json).version
+  if (Test-Path -LiteralPath $metaFile) {
+    $iv = (Get-Content -LiteralPath $metaFile -Raw -Encoding UTF8 | ConvertFrom-Json).version
     if ($iv -notmatch '\A[0-9]+\.[0-9]+\.[0-9]+\z') { throw 'Version installée invalide.' }
     if ($iv -eq $version) { Write-Host "$Name $version est déjà installé."; return }
     Write-Host "Mise à jour de ${Name} : $iv -> $version"
@@ -210,7 +260,7 @@ function Install-Skill($Name, $ReplaceUntracked = $false) {
     $manifest = Get-Content -LiteralPath (Join-Path $pkg 'skill.json') -Raw -Encoding UTF8 | ConvertFrom-Json
     if (-not (Test-Path -LiteralPath (Join-Path $pkg 'SKILL.md')) -or $manifest.name -ne $Name -or $manifest.version -ne $version) { throw 'Skill téléchargé invalide.' }
     if (-not (Test-Requires (Join-Path $pkg "skill.json"))) { throw 'Prérequis manquant ou refusé.' }
-    if (-not (Test-Path $SkillsDir)) { New-Item -ItemType Directory -Path $SkillsDir | Out-Null }
+    if (-not (Test-Path -LiteralPath $SkillsDir)) { New-Item -ItemType Directory -Path $SkillsDir -Force | Out-Null }
     $backup = $null
     if (Test-Path -LiteralPath $dest) {
       $backupDir = Join-Path $MarketHome 'backup'
@@ -228,6 +278,9 @@ function Install-Skill($Name, $ReplaceUntracked = $false) {
       throw
     }
     Write-Host "OK : $Name $version installé dans $dest"
+    if (-not $client) {
+      Write-Host "Astuce : sans --tool, le skill est stocké hors client. Utilise --tool auto (ou claude/codex/antigravity/cursor/gemini) pour qu'un agent le charge."
+    }
   } finally {
     Remove-Item -Path $tmp -Recurse -Force -ErrorAction SilentlyContinue
   }
@@ -237,51 +290,110 @@ function Show-Usage {
   @"
 Usage : market.ps1 <commande> [arguments]
 
-  list                catalogue distant
-  search <mot>        recherche dans le catalogue
-  info <skill>        fiche d'un skill
-  install <skill> [--tool <client>] [--force] [-y]  installe en global
-  upgrade <skill> [--force]  met à jour un skill installé
-  update              met à jour tous les skills installés
-  remove <skill>      désinstalle
-  installed           skills installés localement
-  doctor              diagnostic en lecture seule
-  publish [chemin]    valide un skill avant soumission (PR)
+  list                                              catalogue distant
+  packs                                             packs curatés disponibles
+  search <mot>                                      recherche dans le catalogue
+  info <skill>                                      fiche d'un skill
+  install <skill...> [--pack <nom>] [--tool <client|auto>] [--force] [-y]
+  upgrade <skill> [--force] [-y]                    met à jour un skill installé
+  update                                            met à jour tous les skills installés
+  remove <skill>                                    désinstalle
+  installed                                         skills installés localement
+  doctor [--all-clients]                            diagnostic en lecture seule
+  clean-backups [--keep N]                          purge les anciennes sauvegardes (défaut : 3)
+  publish [chemin]                                  valide un skill avant soumission (PR)
 "@
 }
 
-function Show-Doctor {
-  $code = 0; $idx = $null; $count = 0
-  try { $idx = @(Get-Index) } catch { Write-Host 'Catalogue inaccessible : diagnostic incomplet.'; $code = 2 }
-  if (Test-Path -LiteralPath $SkillsDir) {
-    foreach ($d in @(Get-ChildItem -LiteralPath $SkillsDir -Directory)) {
+function Inspect-SkillsDirectory($DirPath, $Idx, $CatalogUnavailable) {
+  $code = 0; $count = 0
+  if (Test-Path -LiteralPath $DirPath) {
+    foreach ($d in @(Get-ChildItem -LiteralPath $DirPath -Directory)) {
       $count++
       $metaFile = Join-Path $d.FullName 'installed.json'
-      if (-not (Test-Path -LiteralPath $metaFile)) { Write-Host "$($d.Name) : non suivi"; if ($code -ne 2) { $code = 1 } }
+      if (-not (Test-Path -LiteralPath $metaFile)) { Write-Host "$($d.Name) : non suivi"; $code = 1 }
       else {
         try {
           $m = Get-Content -LiteralPath $metaFile -Raw -Encoding UTF8 | ConvertFrom-Json
           if (-not $m.version) { throw 'version absente' }
-          if ($code -ne 2) {
-            $r = $idx | Where-Object { $_.name -eq $d.Name } | Select-Object -First 1
+          if (-not $CatalogUnavailable) {
+            $r = $Idx | Where-Object { $_.name -eq $d.Name } | Select-Object -First 1
             if (-not $r) { Write-Host "$($d.Name) : absent du catalogue"; $code = 1 }
             elseif (Test-VersionNewer $m.version $r.version) { Write-Host "$($d.Name) : mise à jour disponible ($($m.version) -> $($r.version))"; $code = 1 }
             else { Write-Host "$($d.Name) : à jour ($($m.version) ; catalogue $($r.version))" }
           }
-        } catch { Write-Host "$($d.Name) : métadonnées invalides"; if ($code -ne 2) { $code = 1 } }
+        } catch { Write-Host "$($d.Name) : métadonnées invalides"; $code = 1 }
       }
       try {
         $manifest = Get-Content -LiteralPath (Join-Path $d.FullName 'skill.json') -Raw -Encoding UTF8 | ConvertFrom-Json
         if (-not $manifest.requires) { throw 'prérequis inconnus' }
         foreach ($bin in @($manifest.requires.bins) | Where-Object { $_ }) {
           if (Get-Command $bin -ErrorAction SilentlyContinue) { Write-Host "$($d.Name) : $bin présent" }
-          else { Write-Host "$($d.Name) : $bin manquant"; if ($code -ne 2) { $code = 1 } }
+          else { Write-Host "$($d.Name) : $bin manquant"; $code = 1 }
         }
-      } catch { Write-Host "$($d.Name) : prérequis inconnus"; if ($code -ne 2) { $code = 1 } }
+      } catch { Write-Host "$($d.Name) : prérequis inconnus"; $code = 1 }
     }
   }
-  if ($count -eq 0) { Write-Host 'Aucun skill installé.' }
+  return @{ Code = $code; Count = $count }
+}
+
+function Show-Doctor($AllClients = $false) {
+  $code = 0; $idx = $null; $catalogDown = $false
+  try { $idx = @(Get-Index) } catch { Write-Host 'Catalogue inaccessible : diagnostic incomplet.'; $code = 2; $catalogDown = $true }
+  if (-not $AllClients) {
+    $res = Inspect-SkillsDirectory $SkillsDir $idx $catalogDown
+    if ($res.Count -eq 0) { Write-Host 'Aucun skill installé.' }
+    if ($code -ne 2 -and $res.Code -ne 0) { $code = $res.Code }
+    return $code
+  }
+  $dirs = @(
+    @{ Label = 'agents/codex/antigravity'; Path = (Join-Path (Join-Path $clientHome '.agents') 'skills') },
+    @{ Label = 'claude'; Path = (Join-Path (Join-Path $clientHome '.claude') 'skills') },
+    @{ Label = 'cursor'; Path = (Join-Path (Join-Path $clientHome '.cursor') 'skills') },
+    @{ Label = 'gemini'; Path = (Join-Path (Join-Path $clientHome '.gemini') 'skills') },
+    @{ Label = 'market-home'; Path = (Join-Path $MarketHome 'skills') }
+  )
+  $totalCount = 0
+  foreach ($entry in $dirs) {
+    if (-not (Test-Path -LiteralPath $entry.Path -PathType Container)) { continue }
+    Write-Host "=== $($entry.Label) ($($entry.Path)) ==="
+    $res = Inspect-SkillsDirectory $entry.Path $idx $catalogDown
+    $totalCount += $res.Count
+    if ($res.Count -eq 0) { Write-Host '  (vide)' }
+    if ($code -ne 2 -and $res.Code -ne 0) { $code = $res.Code }
+  }
+  if ($totalCount -eq 0) { Write-Host 'Aucun skill installé.' }
   return $code
+}
+
+function Clean-Backups([int]$Keep = 3) {
+  if ($Keep -lt 0) { throw '--keep doit être un entier positif ou nul.' }
+  $backupDir = Assert-BackupPathSafe
+  if (-not (Test-Path -LiteralPath $backupDir -PathType Container)) {
+    Write-Host 'Aucune sauvegarde à nettoyer.'
+    return
+  }
+  $groups = @{}
+  foreach ($d in @(Get-ChildItem -LiteralPath $backupDir -Directory)) {
+    if ($d.Name -match '^(?<skill>.+)-(?<ver>[0-9]+\.[0-9]+\.[0-9]+|untracked|pre-[0-9.]+)-(?<stamp>[0-9]{8,14})') {
+      $key = $Matches['skill']
+    } else {
+      $key = $d.Name
+    }
+    if (-not $groups.ContainsKey($key)) { $groups[$key] = [System.Collections.Generic.List[object]]::new() }
+    $groups[$key].Add($d)
+  }
+  $removed = 0
+  foreach ($key in $groups.Keys) {
+    $ordered = @($groups[$key] | Sort-Object LastWriteTimeUtc -Descending)
+    if ($ordered.Count -gt $Keep) {
+      for ($i = $Keep; $i -lt $ordered.Count; $i++) {
+        Remove-Item -LiteralPath $ordered[$i].FullName -Recurse -Force
+        $removed++
+      }
+    }
+  }
+  Write-Host "Sauvegardes supprimées : $removed (conservé jusqu'à $Keep par skill)."
 }
 
 function Publish-Skill($Src) {
@@ -308,7 +420,7 @@ function Publish-Skill($Src) {
   $fm = @{}
   if (-not (Test-Path $sk)) { $errors.Add("SKILL.md manquant") }
   else {
-    $txt = Get-Content $sk -Raw
+    $txt = Get-Content -LiteralPath $sk -Raw -Encoding UTF8
     if ($txt -match '(?s)\A---\s*\r?\n(.*?)\r?\n---\s*(\r?\n|$)') {
       foreach ($line in ($Matches[1] -split "`n")) {
         if ($line -match '^\s*([A-Za-z0-9_-]+)\s*:\s*(.+?)\s*$') {
@@ -325,7 +437,7 @@ function Publish-Skill($Src) {
   $manifest = $null
   if (-not (Test-Path $sj)) { $errors.Add("skill.json manquant") }
   else {
-    try { $manifest = Get-Content $sj -Raw | ConvertFrom-Json; $oks.Add("skill.json : JSON valide") }
+    try { $manifest = Get-Content -LiteralPath $sj -Raw -Encoding UTF8 | ConvertFrom-Json; $oks.Add("skill.json : JSON valide") }
     catch { $errors.Add("skill.json : JSON invalide ($($_.Exception.Message))") }
   }
   if ($manifest) {
@@ -344,7 +456,7 @@ function Publish-Skill($Src) {
     # 3. index.json : collision de version
     if ($root) {
       try {
-        $idx = Get-Content (Join-Path $root "index.json") -Raw | ConvertFrom-Json
+        $idx = Get-Content -LiteralPath (Join-Path $root "index.json") -Raw -Encoding UTF8 | ConvertFrom-Json
         $found = $idx.skills | Where-Object { $_.name -eq $n } | Select-Object -First 1
         if ($found) {
           if ("$($found.version)" -eq $v) { $errors.Add("index.json : la version $v de '$n' est déjà publiée (bumpe la version)") }
@@ -360,7 +472,7 @@ function Publish-Skill($Src) {
   $hits = @()
   Get-ChildItem -Path $Src -Recurse -File -ErrorAction SilentlyContinue |
     Where-Object { $_.FullName -notmatch '[\\/]\.git[\\/]' } | ForEach-Object {
-      $t = Get-Content $_.FullName -Raw -ErrorAction SilentlyContinue
+      $t = Get-Content -LiteralPath $_.FullName -Raw -Encoding UTF8 -ErrorAction SilentlyContinue
       if ($t) { foreach ($pat in $pats) {
         $m = [regex]::Match($t, $pat)
         if ($m.Success) { $hits += "$($_.FullName.Substring($Src.Length + 1)): $($m.Value.Substring(0, [Math]::Min(24, $m.Value.Length)))..."; break }
@@ -385,18 +497,32 @@ function Publish-Skill($Src) {
   Write-Host "RÉSULTAT : prêt à publier ($($oks.Count) vérifications, $($warns.Count) avertissement(s))."
   if ($manifest) {
     $n = $manifest.name; $v = $manifest.version
+    $author = if ($manifest.author) { $manifest.author } else { "BlackAngel242" }
     Write-Host ""
     Write-Host "Prochaines étapes :"
-    Write-Host "  1. Ajoute cette entrée dans index.json :"
-    Write-Host "     {`"name`": `"$n`", `"version`": `"$v`", `"description`": `"$($manifest.description)`", `"author`": `"BlackAngel242`", `"path`": `"skills/$n`"}"
-    Write-Host "  2. git add skills/$n index.json && git commit -m `"publish: $n $v`""
-    Write-Host "  3. Ouvre une PR vers main."
+    Write-Host "  1. Ajoute ou mets à jour cette entrée dans index.json :"
+    Write-Host "     {`"name`": `"$n`", `"version`": `"$v`", `"description`": `"$($manifest.description)`", `"author`": `"$author`", `"path`": `"skills/$n`"}"
+    Write-Host "  2. Régénère le marketplace Claude Code (et les miroirs si besoin) : python scripts/build-distributions.py"
+    Write-Host "  3. git add skills/$n index.json .claude-plugin/marketplace.json && git commit -m `"publish: $n $v`""
+    Write-Host "  4. Ouvre une PR vers main."
   }
+}
+
+if ($AutoDetectedLabel -and $Command -in @('install','upgrade','update','installed','doctor','remove')) {
+  Write-Host "Client auto-détecté : $AutoDetectedLabel"
 }
 
 switch ($Command) {
   "list" {
     Get-Index | ForEach-Object { "$($_.name) $($_.version) - $($_.description)" }
+  }
+  "packs" {
+    $packs = Get-Packs
+    if (-not $packs) { Write-Host 'Aucun pack défini dans le catalogue.'; break }
+    foreach ($prop in $packs.PSObject.Properties) {
+      $p = $prop.Value
+      "$($prop.Name) ($($p.skills -join ', ')) - $($p.description)"
+    }
   }
   "search" {
     if (-not $Arg1) { Write-Host "Usage : market.ps1 search <mot>"; exit 1 }
@@ -431,14 +557,32 @@ switch ($Command) {
     } catch { 'Licence     : non renseigné'; 'Prérequis   : prérequis inconnus' }
   }
   "install" {
-    if (-not $Arg1) { Write-Host "Usage : market.ps1 install <skill> [--force] [-y]"; exit 1 }
     $replace = $Force.IsPresent
-    foreach ($arg in @($Arg2) + @($ExtraArgs)) {
+    $targets = [System.Collections.Generic.List[string]]::new()
+    $packNames = [System.Collections.Generic.List[string]]::new()
+    for ($i = 0; $i -lt $AllPositionalArgs.Count; $i++) {
+      $arg = $AllPositionalArgs[$i]
       if ($arg -in '-y','--yes') { $env:ASSUME_YES = '1' }
       elseif ($arg -in '--force','-Force') { $replace = $true }
-      elseif ($arg) { throw "Option inconnue : $arg" }
+      elseif ($arg -eq '--pack') {
+        $i++
+        if ($i -ge $AllPositionalArgs.Count -or -not $AllPositionalArgs[$i] -or $AllPositionalArgs[$i].StartsWith('-')) { throw '--pack exige un nom de pack.' }
+        $packNames.Add($AllPositionalArgs[$i])
+      }
+      elseif ($arg.StartsWith('-')) { throw "Option inconnue : $arg" }
+      elseif ($arg) { $targets.Add($arg) }
     }
-    Install-Skill $Arg1 $replace
+    if ($packNames.Count -gt 0) {
+      $packs = Get-Packs
+      foreach ($pn in $packNames) {
+        if (-not $packs -or -not $packs.PSObject.Properties[$pn]) { throw "Pack inconnu : $pn. Essaie 'market.ps1 packs'." }
+        foreach ($sn in @($packs.PSObject.Properties[$pn].Value.skills)) {
+          if (-not $targets.Contains($sn)) { $targets.Add($sn) }
+        }
+      }
+    }
+    if ($targets.Count -eq 0) { Write-Host "Usage : market.ps1 install <skill...> [--pack <nom>] [--tool <client|auto>] [--force] [-y]"; exit 1 }
+    foreach ($t in $targets) { Install-Skill $t $replace }
   }
   "upgrade" {
     if (-not $Arg1) { Write-Host "Usage : market.ps1 upgrade <skill> [--force] [-y]"; exit 1 }
@@ -450,17 +594,37 @@ switch ($Command) {
     }
     Install-Skill $Arg1 $replace
   }
-  "doctor" { if ($Arg1 -or $Arg2 -or $ExtraArgs.Count) { throw 'Option inconnue.' }; exit (Show-Doctor) }
+  "doctor" {
+    $allClients = $false
+    foreach ($arg in $AllPositionalArgs) {
+      if ($arg -eq '--all-clients') { $allClients = $true }
+      elseif ($arg) { throw "Option inconnue : $arg" }
+    }
+    exit (Show-Doctor $allClients)
+  }
+  "clean-backups" {
+    $keep = 3
+    for ($i = 0; $i -lt $AllPositionalArgs.Count; $i++) {
+      $arg = $AllPositionalArgs[$i]
+      if ($arg -eq '--keep') {
+        $i++
+        if ($i -ge $AllPositionalArgs.Count -or $AllPositionalArgs[$i] -notmatch '^\d+$') { throw '--keep exige un entier positif ou nul.' }
+        $keep = [int]$AllPositionalArgs[$i]
+      }
+      elseif ($arg) { throw "Option inconnue : $arg" }
+    }
+    Clean-Backups $keep
+  }
   "update" {
     if ($Arg1 -or $Arg2 -or $ExtraArgs.Count) { throw 'Option inconnue.' }
-    if (-not (Test-Path $SkillsDir)) { Write-Host "Aucun skill installé."; break }
+    if (-not (Test-Path -LiteralPath $SkillsDir)) { Write-Host "Aucun skill installé."; break }
     $idx = Get-Index
     $n = 0; $failed = 0
     Get-ChildItem -Path $SkillsDir -Directory | ForEach-Object {
       $metaFile = Join-Path $_.FullName "installed.json"
-      if (Test-Path $metaFile) {
+      if (Test-Path -LiteralPath $metaFile) {
         try {
-          $meta = Get-Content $metaFile -Raw | ConvertFrom-Json
+          $meta = Get-Content -LiteralPath $metaFile -Raw -Encoding UTF8 | ConvertFrom-Json
           if ($meta.name -ne $_.Name) { throw 'Nom installé incohérent.' }
           $remote = $idx | Where-Object { $_.name -eq $meta.name } | Select-Object -First 1
           if ($remote -and (Test-VersionNewer $meta.version $remote.version)) { Install-Skill $meta.name; $n++ }
@@ -480,11 +644,11 @@ switch ($Command) {
   }
   "installed" {
     if ($Arg1 -or $Arg2 -or $ExtraArgs.Count) { throw 'Option inconnue.' }
-    if (-not (Test-Path $SkillsDir)) { Write-Host "Aucun skill installé."; break }
+    if (-not (Test-Path -LiteralPath $SkillsDir)) { Write-Host "Aucun skill installé."; break }
     Get-ChildItem -Path $SkillsDir -Directory | ForEach-Object {
       $metaFile = Join-Path $_.FullName "installed.json"
-      if (Test-Path $metaFile) {
-        $m = Get-Content $metaFile -Raw | ConvertFrom-Json
+      if (Test-Path -LiteralPath $metaFile) {
+        $m = Get-Content -LiteralPath $metaFile -Raw -Encoding UTF8 | ConvertFrom-Json
         "$($m.name) $($m.version) (installé le $($m.installed_at))"
       }
     }

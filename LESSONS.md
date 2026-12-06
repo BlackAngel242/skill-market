@@ -1,5 +1,12 @@
 # LESSONS.md : leçons mémorisées entre sessions IA
 
+## 2026-12-06 : fiabilisation du CLI et de l'installateur (PS 5.1, Bash 3.2, packs)
+
+- **PowerShell 5.1 lit et écrit en ANSI (Windows-1252) sans `-Encoding UTF8`.** Omettre `-Encoding UTF8` dans `Get-Content` corrompait les accents des `SKILL.md` / `skill.json`, et `Set-Content -Encoding UTF8` ajoute un BOM que certains lecteurs JSON stricts refusent. Règle : toujours lire en `-Encoding UTF8`, écrire `installed.json` en UTF-8 sans BOM (`[IO.File]::WriteAllText`), et garder les scripts `.ps1` eux-mêmes en UTF-8 **avec** BOM.
+- **Bash 3.2 (macOS) avec `set -u` plante sur `${#arr[@]}` si le tableau est vide.** Règle : maintenir un compteur entier explicite ou l'idiome `${arr[@]+x}` avant de tester ou parcourir un tableau potentiellement vide.
+- **`sort -V` n'est pas garanti sur BSD `sort` (macOS).** Règle : comparer les versions semver en Python (déjà requis par `cli/market`).
+- **Tester l'existence de `npm` avant `& npm ls -g` sous PowerShell.** Sinon un utilisateur sans Node.js reçoit une erreur brute au lieu d'un message d'abandon propre.
+
 ## 2026-11-05 : fusion de la PR #17 (modules vidéo) et versions
 
 - **Un miroir oublié casse la CI.** La PR #17 modifiait `skills/fixit` sans `plugins/drsmoke-quality/skills/fixit` : `test_distribution_mirror_byte_for_byte` a échoué. Règle : après toute modification de Fixit, copier les mêmes fichiers dans le miroir, puis lancer localement les quatre contrôles de `gpt-packages.yml` avant de pousser.

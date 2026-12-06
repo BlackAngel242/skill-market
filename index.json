@@ -192,5 +192,23 @@
       "path": "skills/herdr-team"
     }
   ],
-  "updated": "2026-11-03"
+  "packs": {
+    "quality": {
+      "description": "Cadrer, décider et vérifier en boucle fermée (PRD + QA).",
+      "skills": ["prd-table-ronde", "fixit"]
+    },
+    "repo-hygiene": {
+      "description": "Piloter et sécuriser un dépôt GitHub avant fusion.",
+      "skills": ["wassup", "collect", "secretscan", "merge-gate"]
+    },
+    "design-ui": {
+      "description": "Direction artistique, finition UI et revue visuelle/UX.",
+      "skills": ["afficheux", "uxfix", "fixit"]
+    },
+    "video-starter": {
+      "description": "Préparer, storyboarder, sonoriser et vérifier une vidéo.",
+      "skills": ["explainer-storyboard", "motion-launch", "motion-sound", "fixit"]
+    }
+  },
+  "updated": "2026-12-06"
 }
