@@ -18,6 +18,7 @@ on:
       - '.agents/plugins/**'
       - 'tests/test_gpt_packaging.py'
       - 'tests/test_fixit_modularity.py'
+      - 'tests/test_prd_contract.py'
       - 'tests/test_afficheux.py'
       - 'tests/test_catalog_coherence.py'
       - '.github/workflows/gpt-packages.yml'

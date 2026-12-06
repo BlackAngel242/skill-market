@@ -1,7 +1,7 @@
 {
   "author": "BlackAngel242",
-  "description": "Contrôle qualité adaptatif : revue visuelle, critique UX de parcours, technique et contenu, avec preuves, corrections autorisées et réinspection.",
+  "description": "Contrôle qualité adaptatif : revues visuelle, UX, technique, contenu, vidéo et équipe ; échelle de preuves falsifiables (P0–P3), pont PRD/spec.json, corrections autorisées et réinspection.",
   "name": "fixit",
   "requires": {},
-  "version": "2.2.0"
+  "version": "2.3.0"
 }

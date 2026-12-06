@@ -1,6 +1,6 @@
 # Fixit et PRD Table Ronde : installation GPT et Codex
 
-Les skills canoniques de Skill Market sont `skills/fixit` (v2.0.0) et `skills/prd-table-ronde` (v2.2.0). Fixit conserve ses références visuelles et ajoute des modules spécialisés à charger selon le besoin. Les fichiers complémentaires de chaque skill sont inclus dans les archives sans fusion des deux skills.
+Les skills canoniques de Skill Market sont `skills/fixit` (v2.3.0) et `skills/prd-table-ronde` (v2.3.0). Fixit conserve ses références visuelles et ajoute des modules spécialisés à charger selon le besoin. Les fichiers complémentaires de chaque skill (références, assets, scripts) sont inclus dans les archives sans fusion des deux skills.
 
 ## Installation sur ordinateur
 
@@ -24,7 +24,7 @@ Dans un compte éligible, ouvrir **Plugins > Compétences > Créer > Importer de
 
 ## Marketplace de plugins locale
 
-Le dépôt contient `.agents/plugins/marketplace.json` et `plugins/drsmoke-quality/plugin.json` pour une distribution en plugin portable. Le dossier `plugins/drsmoke-quality/skills/` reprend exactement les deux skills originaux (y compris leurs références). Ne pas éditer ces miroirs indépendamment.
+Le dépôt contient `.agents/plugins/marketplace.json` et `plugins/drsmoke-quality/plugin.json` pour une distribution en plugin portable. Le dossier `plugins/drsmoke-quality/skills/` reprend exactement les deux skills originaux (y compris leurs références et scripts). Ne pas éditer ces miroirs indépendamment : lancer `python scripts/build-distributions.py --sync-mirrors`.
 
 Pour ajouter cette source dans un client compatible :
 

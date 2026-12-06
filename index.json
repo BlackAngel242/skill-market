@@ -4,10 +4,10 @@
   "skills": [
     {
       "author": "BlackAngel242",
-      "description": "Transforme une idee, un brief ou une maquette en PRD cadree et constructible, via une table ronde d'experts dimensionnee.",
+      "description": "Transforme une idée, un brief ou une maquette en PRD cadrée et constructible via une table ronde dimensionnée, un gate GO/NO-GO interactif, un spec.json validé et un pont direct vers Fixit.",
       "name": "prd-table-ronde",
       "path": "skills/prd-table-ronde",
-      "version": "2.2.0"
+      "version": "2.3.0"
     },
     {
       "name": "afficheux",
@@ -32,8 +32,8 @@
     },
     {
       "name": "fixit",
-      "version": "2.2.0",
-      "description": "Contrôle qualité adaptatif : revue visuelle, critique UX de parcours, technique et contenu, avec preuves, corrections autorisées et réinspection.",
+      "version": "2.3.0",
+      "description": "Contrôle qualité adaptatif : revues visuelle, UX, technique, contenu, vidéo et équipe ; échelle de preuves falsifiables (P0–P3), pont PRD/spec.json, corrections autorisées et réinspection.",
       "author": "BlackAngel242",
       "path": "skills/fixit"
     },
@@ -192,5 +192,5 @@
       "path": "skills/herdr-team"
     }
   ],
-  "updated": "2026-11-03"
+  "updated": "2026-12-06"
 }

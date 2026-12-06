@@ -1,5 +1,12 @@
 # LESSONS.md : leçons mémorisées entre sessions IA
 
+## 2026-12-06 : refonte `fixit` 2.3.0 et `prd-table-ronde` 2.3.0
+
+- **Un script Python embarqué dans un skill peut polluer le packaging avec `__pycache__`.** `scripts/build-chatgpt.py` refuse tout dossier `__pycache__` dans `skills/<nom>/`. Règle : toujours exécuter les scripts de skills avec `python -B` (ou `PYTHONDONTWRITEBYTECODE=1`) et vérifier l'absence de `__pycache__` avant de lancer le packager.
+- **Mermaid.js échoue sur les `var(--...)` CSS bruts dans `themeVariables`.** Le moteur calcule des teintes dérivées côté JS sur des valeurs couleur résolues. Règle : passer des codes hexadécimaux ou résoudre les variables via `getComputedStyle(document.documentElement)`.
+- **Ne pas copier manuellement les miroirs `plugins/drsmoke-quality/skills/`.** Règle : utiliser `python -B scripts/build-distributions.py --sync-mirrors` pour synchroniser les miroirs et `.claude-plugin/marketplace.json` en une seule passe reproductible.
+- **Éviter la fuite d'exemples d'un projet privé dans un skill public.** Les contraintes terrain spécifiques (ex. SMS/double SIM) doivent rester formulées comme principes généraux avec exemples, pas comme checklist dédiée à une seule application.
+
 ## 2026-11-05 : fusion de la PR #17 (modules vidéo) et versions
 
 - **Un miroir oublié casse la CI.** La PR #17 modifiait `skills/fixit` sans `plugins/drsmoke-quality/skills/fixit` : `test_distribution_mirror_byte_for_byte` a échoué. Règle : après toute modification de Fixit, copier les mêmes fichiers dans le miroir, puis lancer localement les quatre contrôles de `gpt-packages.yml` avant de pousser.
