@@ -44,3 +44,43 @@ Toujours lire **`references/verification-gate.md`**, qui définit les classes de
 ## Sortie
 
 Suivre **toujours** le modèle unique de `references/verification-gate.md` (périmètre et versions, modules/capacités réellement utilisés, preuves `P0–P3`, défauts classés `BLOQUANT/IMPORTANT/OPTIONNEL`, correctifs, réinspection, ré-entrée PRD éventuelle, limites et verdict parmi **REJETÉ**, **À CORRIGER**, **VALIDÉ SOUS RÉSERVE**, **VALIDÉ**). Rester clair pour un non-technicien et adapter la longueur à la mission.
+
+## Articulation avec les autres guides
+
+Fixit complète les règles de design du projet sans les remplacer. Il ne remplace ni les tests fonctionnels ni les droits d'accès. Une inspection déjà faite peut servir de preuve si elle correspond exactement à la version et aux tailles demandées ; toute modification visuelle impose une nouvelle inspection.
+
+## Anti AI slop, interdits et conseils, 29 décembre 2026
+
+Source de référence : article Wikipedia AI slop, https://en.wikipedia.org/wiki/AI_slop , lu le 29 décembre 2026, principes reformulés en règles originales. Le slop est un contenu généré perçu comme sans effort, sans qualité et sans sens, produit en volume pour gagner de l'argent ou tromper. Trois propriétés prototypiques selon la littérature citée : compétence superficielle, effort asymétrique, production de masse facile. Test de Gelfert : le contenu se présente comme atteignant un niveau d'adéquation qu'à l'usage il n'atteint manifestement pas.
+
+### Interdits, défaut BLOQUANT
+
+- Fausse preuve sociale : témoignages, avis, logos, chiffres, personnes ou événements inventés présentés comme réels.
+- Fausse histoire, fausse photo d'archive, faux événement, fausse victime, fausse référence bibliographique ou scientifique.
+- Image qui vend un produit inexistant ou différent du produit réel : plante qui n'existe pas, plat qui ne ressemble pas au plat servi, lieu qui n'est pas le lieu.
+- Usurpation : voix, visage, nom ou style d'un artiste, d'un auteur ou d'une marque sans droit, présentés comme authentiques.
+- Texte généré non relu dans un livrable : fautes dans un logo, mots inventés, instructions de l'IA restées dans le texte, résumé qui dit n'importe quoi.
+- Anatomie et objets cassés non corrigés : doigts en trop, membres fusionnés, texte fondu dans l'image, affiches illisibles.
+- Volume sans substance : séries de contenus quasi identiques produits pour occuper l'algorithme, pas pour servir le lecteur.
+- Contenu qui crée du travail aux autres : rapport, code ou document qui a l'air bon mais sans substance, que le destinataire doit refaire. C'est le workslop.
+- Rapport de bug, avis ou candidature générés sans vérification des faits, des signatures de fonction ou des références citées.
+
+### Conseils, contrôle à chaque revue
+
+- Test des trois propriétés : si le rendu est superficiellement compétent, coûte moins d'effort à produire qu'à vérifier et pourrait être produit en masse à l'identique, le traiter comme slop présumé et exiger la preuve de substance.
+- Test d'adéquation : le contenu tient-il, à l'usage réel, le niveau qu'il affiche. Une affiche promet un lieu, montrer le lieu réel. Un article promet des faits, citer des sources vérifiées.
+- Effort visible et traçable : source réelle, photo réelle quand le réel est promis, référence précise, choix de direction assumé et différent du rendu par défaut du modèle.
+- Une pièce, un usage : avant de produire en série, nommer le lecteur, l'action attendue et ce que cette pièce apporte que la précédente n'apportait pas.
+- Relire tout texte dans l'image lettre par lettre, logos compris. Un logo mal orthographié est un défaut BLOQUANT.
+- Vérifier anatomie, mains, visages, objets, reflets et arrière-plans avant livraison, pas après publication.
+- Déclarer l'IA quand la plateforme ou le public l'exige, et ne jamais présenter un contenu généré comme une preuve documentaire.
+- Préférer moins de pièces, finies et vérifiées, à un flux de pièces moyennes. La quantité ne compense jamais l'absence de sens.
+- Croiser avec Impeccable pour les tics visuels, ecriture-sans-slop pour le texte, gout-frontend pour la direction. Fixit juge le rendu réel et tranche.
+
+### Sites annexes et références sur le sujet
+
+- Wikipedia, AI slop : https://en.wikipedia.org/wiki/AI_slop
+- Merriam-Webster, slop mot de l'année 2025, cité par Wikipedia.
+- Simon Willison, usage précoce du terme slop, blog personnel, mai 2024, cité par Wikipedia.
+- Harvard Business Review et BetterUp, workslop, cité par Wikipedia.
+- Your AI Slop Bores Me, site parodique cité dans les voir aussi de Wikipedia.

@@ -1,0 +1,7 @@
+{
+ "author": "BlackAngel242",
+ "description": "Checklist accessibilité en boucle Fixit : contraste, zones cliquables 44 px, focus clavier, libellés, lisibilité mobile réelle.",
+ "name": "accessibilite-fixit",
+ "requires": {},
+ "version": "1.0.0"
+}

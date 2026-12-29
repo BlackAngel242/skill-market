@@ -1,0 +1,7 @@
+{
+ "author": "BlackAngel242",
+ "description": "Verrouille le style d'un projet dans un fichier DESIGN.md unique, couleurs, polices, espacements et interdits, lu avant toute production. Inspiré du format Google Labs, version originale.",
+ "name": "design-md-projet",
+ "requires": {},
+ "version": "1.0.0"
+}

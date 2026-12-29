@@ -1,0 +1,7 @@
+{
+ "author": "BlackAngel242",
+ "description": "Extrait les normes de design d'un site ou d'un code source, couleurs, polices, espacements, motifs, principes transposables seulement, jamais l'identité d'un tiers.",
+ "name": "extraire-style-design",
+ "requires": {},
+ "version": "1.0.0"
+}
