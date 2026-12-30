@@ -1,0 +1,17 @@
+{
+ "name": "impeccable",
+ "version": "4.13.22",
+ "description": "Design QA anti AI slop : détecteur impeccable sur tout livrable UI, playbooks polish, critique, typeset, layout, clarify. Paquet npm suivi.",
+ "path": "skills/impeccable",
+ "author": "BlackAngel242",
+ "upstream": "https://www.npmjs.com/package/impeccable",
+ "license": "voir paquet npm",
+ "requires": {
+  "bins": [
+   "node"
+  ],
+  "npm": [
+   "impeccable"
+  ]
+ }
+}

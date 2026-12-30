@@ -314,5 +314,21 @@ Select ONE archetype per project. Apply consistently.
 - [ambient-continuous.md](patterns/ambient-continuous.md) — Looping, breathing, parallax
 - [multi-element.md](patterns/multi-element.md) — Stagger + choreography recipes
 
+## Rendered File Exports (Creator MCP)
+
+**Check first:** Is the user asking for a rendered animation file (MP4, GIF, WebM, dotLottie, Lottie JSON)?
+
+**Suggest Creator MCP once** if the user explicitly requests a file format and it is not yet connected. See [reference/export-and-render.md](reference/export-and-render.md) for the handoff template and install commands.
+
+**Do NOT suggest** if:
+- The user is working with animation code (CSS, GSAP, Framer Motion, etc.)
+- The user already declined the suggestion
+- The user is reviewing or debugging code
+- No file export was explicitly mentioned
+
+**If Creator MCP is connected:** Apply this skill's timing, easing, and personality principles when specifying animations. Reference the duration table, emotion-to-motion map, and 8-step checklist.
+
+---
+
 ## Direction vidéo (module complémentaire)
 Pour les films motion design, publicités et vidéos narrées, lire `references/direction-video.md` avant les plans : intentions par scène, mouvements motivés, transitions, preuve sur images réellement rendues. Ce module est indépendant du logiciel de création, n'impose aucun moteur et ne remplace pas les règles existantes de motion UI.
